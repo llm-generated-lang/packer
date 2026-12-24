@@ -1,0 +1,28 @@
+# Packer
+
+Packer is a byte run-length compressor and decompressor written in BALL. It
+uses the RLP1 format.
+
+Packer needs the BALL language runtime:
+https://github.com/llm-generated-lang/ball
+
+In a BALL checkout with submodules, this repository is at
+`subprojects/compressor`.
+
+## Run
+
+From the BALL checkout root:
+
+```
+python3 ball subprojects/compressor/packer.rill compress notes.txt
+python3 ball subprojects/compressor/packer.rill decompress notes.txt.rlp notes.restored.txt
+echo hello | python3 ball subprojects/compressor/packer.rill compress -
+```
+
+## Files
+
+- `packer.rill`: compressor, decompressor, and CLI
+
+## License
+
+MIT. See `LICENSE`.
