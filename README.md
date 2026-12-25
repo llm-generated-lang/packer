@@ -21,7 +21,9 @@ echo hello | python3 ball subprojects/compressor/packer.rill compress -
 
 ## Files
 
-- `packer.rill`: compressor, decompressor, and CLI
+- `packer.rill`: command line and host I/O
+- `headers/rlp1.rillh`: RLP1 compressor and decompressor
+- `governors/packer.rillgov`: resource governor for Packer
 
 ## License
 

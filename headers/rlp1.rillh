@@ -1,0 +1,111 @@
+# rlp1.rillh - RLP1 byte run-length codec for Packer.
+#
+# Format:
+#   header "RLP1" (bytes 82, 76, 80, 49)
+#   literal run: control 0..127, then control + 1 bytes copied as-is
+#   repeat run:  control 129..255, then one byte repeated 257 - control times
+#   control 128 is invalid
+#
+# The compressor emits a repeat run for runs of three or more equal bytes and
+# flushes literal runs in chunks of up to 128 bytes.
+
+# ---------------------------------------------------------------------------
+# Byte helpers
+# ---------------------------------------------------------------------------
+
+def repeat_byte = fn(b, count) => map(fn(ignored) => b, range(count))
+
+def child_fail = fn(st, message) =>
+  with({error: message, done: 1}, st)
+
+# ---------------------------------------------------------------------------
+# Compressor
+# ---------------------------------------------------------------------------
+
+def flush_lits = fn(st) =>
+  choose(length(st.lits) == 0,
+    st,
+    with({out: [[length(st.lits) - 1] ++ st.lits] ++ st.out, lits: []}, st))
+
+def add_lit_byte = fn(st, b) =>
+  let lits = st.lits ++ [b] in
+  choose(length(lits) == 128,
+    with({out: [[127] ++ lits] ++ st.out, lits: []}, st),
+    with({lits: lits}, st))
+
+# End the current run and start a new run with next_b.
+def end_run = fn(st, next_b) =>
+  let is_repeat = st.count >= 3 in
+  let flushed = flush_lits(st) in
+  let with_repeat = with({out: [[257 - st.count, st.cur]] ++ flushed.out, lits: []}, flushed) in
+  let lit_work = choose(is_repeat, 0, st.count) in
+  let with_lits = foldl(fn(s, ignored) => add_lit_byte(s, st.cur), st, range(lit_work)) in
+  let after = choose(is_repeat, with_repeat, with_lits) in
+  with({cur: next_b, count: 1}, after)
+
+def enc_step = fn(st, b) =>
+  choose(st.active == 0,
+    with({cur: b, count: 1, active: 1}, st),
+    choose(b == st.cur,
+      choose(st.count == 128, end_run(st, b), with({count: st.count + 1}, st)),
+      end_run(st, b)))
+
+def enc_finish = fn(st) =>
+  choose(st.active == 0,
+    flush_lits(st),
+    flush_lits(end_run(st, -1)))
+
+def compress = fn(data) =>
+  let start = {out: [], lits: [], cur: -1, count: 0, active: 0} in
+  let done = foldl(enc_step, start, data) |> enc_finish in
+  [82, 76, 80, 49] ++ flatten(reverse(done.out))
+
+# ---------------------------------------------------------------------------
+# Decompressor
+# ---------------------------------------------------------------------------
+
+def has_magic = fn(data) =>
+  (length(data) >= 4)
+    * (at(0, -1, data) == 82)
+    * (at(1, -1, data) == 76)
+    * (at(2, -1, data) == 80)
+    * (at(3, -1, data) == 49)
+
+def dec_step = fn(st, idx) =>
+  choose((idx < st.i) * (1 - st.done),
+    st,
+    choose(st.done, st,
+      let control = at(st.i, -1, st.data) in
+      let n = length(st.data) in
+      choose(control < 128,
+        let count = control + 1 in
+        let start = st.i + 1 in
+        choose(start + count <= n,
+          with({
+            out: [take(count, drop(start, st.data))] ++ st.out,
+            i: start + count
+          }, st),
+          child_fail(with({i: st.i}, st), "truncated literal run at byte " ++ str(st.i))),
+        choose(control > 128,
+          let count = 257 - control in
+          choose(st.i + 1 < n,
+            let b = at(st.i + 1, 0, st.data) in
+            with({
+              out: [repeat_byte(b, count)] ++ st.out,
+              i: st.i + 2
+            }, st),
+            child_fail(with({i: st.i}, st), "truncated repeat run at byte " ++ str(st.i))),
+          child_fail(with({i: st.i}, st), "invalid control byte 128 at byte " ++ str(st.i))))))
+
+def decompress = fn(data) =>
+  choose(has_magic(data),
+    let start = {out: [], i: 4, error: "", done: 0, data: data} in
+    let st = foldl(dec_step, start, range(length(data))) in
+    let end_ok = (st.done == 0) * (st.i == length(data)) in
+    let error = choose(end_ok, "", choose(st.error != "", st.error, "truncated run")) in
+    {
+      ok: end_ok,
+      data: choose(end_ok, flatten(reverse(st.out)), []),
+      error: error
+    },
+    {ok: 0, data: [], error: "not a Packer file: missing RLP1 header"})
