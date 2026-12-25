@@ -3,6 +3,9 @@
 Packer is a byte run-length compressor and decompressor written in BALL. It
 uses the RLP1 format.
 
+Part of [BALL](https://github.com/llm-generated-lang/ball), generated for
+the [llm-generated-lang research record](https://github.com/llm-generated-lang).
+
 Packer needs the BALL language runtime:
 https://github.com/llm-generated-lang/ball
 
