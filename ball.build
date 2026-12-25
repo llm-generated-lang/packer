@@ -1,0 +1,4 @@
+# Native build targets for Packer.
+# Format: TARGET = SOURCE [bounce options...]
+
+build/packer = packer.rill
